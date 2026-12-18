@@ -12,6 +12,9 @@
 #include "rts/rts.h"
 #include "runtime.hpp"
 #include "osal.hpp"
+#include "notify.hpp"
+#include "api_handle_guard.h"
+#include "global_state_manager.hpp"
 
 using namespace cce::runtime;
 
@@ -103,6 +106,20 @@ rtError_t rtSnapShotProcessBackup() { return ProcessBackup(nullptr); }
 
 VISIBILITY_DEFAULT
 rtError_t rtSnapShotProcessBackupWithArgs(const rtSnapShotBackupArgs* const args) { return ProcessBackup(args); }
+
+// The transport has quiesced and will not reuse its IPC discovery name.
+// The owner keeps the rtNotify_t and is still responsible for destroying it.
+VISIBILITY_DEFAULT
+rtError_t rtSnapShotRetireNotifyExport(rtNotify_t notify)
+{
+    GLOBAL_STATE_WAIT_IF_LOCKED();
+    RT_VALIDATE_AND_UNWRAP_OBJECT(notify, Notify, notifyPtr);
+    ApiSnapshot* const api = ApiSnapshot::Instance();
+    NULL_RETURN_ERROR_WITH_EXT_ERRCODE(api);
+    const auto status = api->RetireNotifyExport(notifyPtr);
+    ERROR_RETURN_WITH_EXT_ERRCODE(status);
+    return ACL_RT_SUCCESS;
+}
 
 VISIBILITY_DEFAULT
 rtError_t rtSnapShotProcessDetach(uint64_t* const imageBytes)

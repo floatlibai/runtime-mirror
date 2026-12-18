@@ -95,6 +95,9 @@ RTS_API RT_DEPRECATED_MESSAGE(RT_RUNTIME_DEPRECATED_MESSAGE) rtError_t
  */
 RTS_API rtError_t rtSnapShotProcessDetach(uint64_t* imageBytes);
 
+/* Revoke a quiesced transport's export while preserving its local notify. */
+RTS_API rtError_t rtSnapShotRetireNotifyExport(rtNotify_t notify);
+
 /**
  * @ingroup rts_snapshot
  * @brief restore the NPU process from the last backup point

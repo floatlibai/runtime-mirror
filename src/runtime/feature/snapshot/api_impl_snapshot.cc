@@ -19,6 +19,7 @@
 #include "npu_driver.hpp"
 #include "device.hpp"
 #include "raw_device.hpp"
+#include "notify.hpp"
 #include "stream.hpp"
 #include "stream_sqcq_manage.hpp"
 
@@ -119,6 +120,15 @@ rtError_t ApiImplSnapshot::SnapShotProcessBackup(const rtSnapShotBackupArgs* con
     fullBackup_ = (args != nullptr) && (args->backupFlags == 1U);
     globalStateManagerInstance.SetCurrentState(RT_PROCESS_STATE_BACKED_UP);
     return RT_ERROR_NONE;
+}
+
+rtError_t ApiImplSnapshot::RetireNotifyExport(void* ptr)
+{
+    auto* const notify = static_cast<Notify*>(ptr);
+    if (&halProcessResDetach == nullptr || notify == nullptr || !notify->IsIpcCreator()) {
+        return RT_ERROR_FEATURE_NOT_SUPPORT;
+    }
+    return notify->RetireExport();
 }
 
 rtError_t ApiImplSnapshot::SnapShotProcessDetach(uint64_t* const imageBytes)
