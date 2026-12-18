@@ -104,6 +104,25 @@ rtError_t rtSnapShotProcessBackup() { return ProcessBackup(nullptr); }
 VISIBILITY_DEFAULT
 rtError_t rtSnapShotProcessBackupWithArgs(const rtSnapShotBackupArgs* const args) { return ProcessBackup(args); }
 
+VISIBILITY_DEFAULT
+rtError_t rtSnapShotProcessDetach(uint64_t* const imageBytes)
+{
+    if (imageBytes == nullptr) {
+        return GetRtExtErrCodeAndSetGlobalErr(RT_ERROR_INVALID_VALUE);
+    }
+    *imageBytes = 0U;
+    rtError_t error = CheckSnapShotFeatureSupport();
+    if (error != RT_ERROR_NONE) {
+        return error;
+    }
+    ApiSnapshot* const apiSnapshotInstance = ApiSnapshot::Instance();
+    NULL_RETURN_ERROR_WITH_EXT_ERRCODE(apiSnapshotInstance);
+    error = apiSnapshotInstance->SnapShotProcessDetach(imageBytes);
+    COND_RETURN_WITH_NOLOG(error == RT_ERROR_FEATURE_NOT_SUPPORT, ACL_ERROR_RT_FEATURE_NOT_SUPPORT);
+    ERROR_RETURN_WITH_EXT_ERRCODE(error);
+    return ACL_RT_SUCCESS;
+}
+
 static rtError_t ProcessRestore(const rtSnapShotRestoreArgs* const args)
 {
     if ((args != nullptr) && (args->restoreFlags > 1U)) {

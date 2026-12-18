@@ -31,6 +31,8 @@ public:
     rtError_t SnapShotCallbackUnregister(rtSnapShotStage stage, rtSnapShotCallBack callback) override;
 
 private:
+    rtError_t SnapShotProcessDetach(uint64_t* imageBytes) override;
+    bool fullBackup_{false};
     SnapshotCallbackManager callbacks_;
     SnapshotService service_;
 };

@@ -1823,6 +1823,9 @@ void StarsEngine::MonitoringRun()
             if (!monitorThreadRunFlag_) {
                 break;
             }
+            if (GlobalStateManager::GetInstance().GetCurrentState() != RT_PROCESS_STATE_RUNNING) {
+                break;
+            }
             (void)mmSleep(20U);
         }
         if (dev->IsSupportFeature(RtOptionalFeatureType::RT_FEATURE_DEVICE_EVENT_POOL)) {
@@ -1855,7 +1858,11 @@ void StarsEngine::RecycleThreadDo()
         stream.get()->StreamRecycleLock();
         CaptureModel* const captureModel = dynamic_cast<CaptureModel*>(stream->Model_());
         if ((captureModel != nullptr) && device_->CheckFeatureSupport(TS_FEATURE_SQ_DYNAMIC_ENABLE_CQE)) {
-            ProcCqeForSinkStm(stream.get());
+            // A wakeup for a control stream may arrive before a captured stream's
+            // physical queue is rebound. Drain outstanding readers at detach.
+            if (!GlobalStateManager::GetInstance().IsDeviceDetached()) {
+                ProcCqeForSinkStm(stream.get());
+            }
             stream.get()->StreamRecycleUnlock();
             stream.reset();
             continue;

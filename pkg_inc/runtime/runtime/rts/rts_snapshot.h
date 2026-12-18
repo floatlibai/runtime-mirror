@@ -89,6 +89,12 @@ RTS_API RT_DEPRECATED_MESSAGE(RT_RUNTIME_DEPRECATED_MESSAGE) rtError_t rtSnapSho
 RTS_API RT_DEPRECATED_MESSAGE(RT_RUNTIME_DEPRECATED_MESSAGE) rtError_t
     rtSnapShotProcessBackupWithArgs(const rtSnapShotBackupArgs* const args);
 
+/** Release a single quiesced device after a full backup. The process must stay
+ * locked until full restore succeeds. Returns image bytes, not reclaimed HBM.
+ * A successful close submits reclamation but does not imply idle hardware.
+ */
+RTS_API rtError_t rtSnapShotProcessDetach(uint64_t* imageBytes);
+
 /**
  * @ingroup rts_snapshot
  * @brief restore the NPU process from the last backup point

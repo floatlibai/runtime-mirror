@@ -178,7 +178,11 @@ void Runtime::ReportHBMRasProc(void)
     filter.eventId = HBM_ECC_NOTIFY_EVENT_ID;
     rtDmsFaultEvent dmsEvent;
     // read dmsEvent, if assertion, change flag to wait proc
-    const rtError_t error = NpuDriver::ReadFaultEvent(-1, READ_FAULT_EVENT_TIMEOUT, &filter, &dmsEvent);
+    // The device read cannot be interrupted by the snapshot lock. Bound the
+    // wait on live-detach builds, retaining the existing RAS event processing.
+    constexpr uint32_t kSnapshotPollMs = 50U;
+    const uint32_t timeout = (&halProcessResDetach != nullptr) ? kSnapshotPollMs : READ_FAULT_EVENT_TIMEOUT;
+    const rtError_t error = NpuDriver::ReadFaultEvent(-1, timeout, &filter, &dmsEvent);
     if (error == RT_ERROR_DRV_NO_RESOURCES) {
         hbmRasProcFlag_ = HBM_RAS_END;
         RT_LOG(RT_LOG_EVENT, "read fault event drv no resources");

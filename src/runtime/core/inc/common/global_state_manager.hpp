@@ -50,6 +50,10 @@ public:
     SnapShotVersionInfo GetSnapShotVersionInfo() const;
     void ClearSnapShotVersionInfo();
 
+    // Writers hold stateMtx_. The asynchronous recycler reads without taking that lock.
+    bool IsDeviceDetached() const { return detached_; }
+    void SetDeviceDetached(bool value) { detached_ = value; }
+
 private:
     GlobalStateManager(const GlobalStateManager&) = delete;
     GlobalStateManager& operator=(const GlobalStateManager&) = delete;
@@ -59,6 +63,7 @@ private:
     rtError_t WaitForAllBackgroundThreadUnlocked() const;
 
     std::mutex stateMtx_;
+    std::atomic<bool> detached_{false};
     std::condition_variable globalLockCv_;
     std::atomic<rtProcessState> currentState_{RT_PROCESS_STATE_RUNNING};
     // Query results may report FAILED without changing the legacy operation state.
