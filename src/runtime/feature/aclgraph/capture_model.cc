@@ -1772,6 +1772,7 @@ rtError_t CaptureModel::AddStreamToCaptureModel(Stream* const stm)
             return error;
         }
         SetAddStreamMap(stm, stm->GetCaptureStream());
+        Context_()->BorrowCaptureStream(this, stm);
         RT_LOG(
             RT_LOG_INFO,
             "add stream to capture model, device_id=%u, model_id=%u, "

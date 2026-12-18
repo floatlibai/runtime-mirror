@@ -18,6 +18,7 @@
 #include "runtime.hpp"
 #include "npu_driver.hpp"
 #include "device.hpp"
+#include "raw_device.hpp"
 #include "stream.hpp"
 #include "stream_sqcq_manage.hpp"
 
@@ -146,7 +147,8 @@ rtError_t ApiImplSnapshot::SnapShotProcessDetach(uint64_t* const imageBytes)
     }
 
     Device* const device = runtime->GetDevice(selected, 0U);
-    if (device->IsDavidPlatform() || (device->GetStreamSqCqManage() == nullptr)) {
+    auto* const raw = dynamic_cast<RawDevice*>(device);
+    if (raw == nullptr || device->IsDavidPlatform() || (device->GetStreamSqCqManage() == nullptr)) {
         return RT_ERROR_FEATURE_NOT_SUPPORT;
     }
     std::vector<uint32_t> streams;
@@ -163,6 +165,9 @@ rtError_t ApiImplSnapshot::SnapShotProcessDetach(uint64_t* const imageBytes)
         }
     }
     const uint32_t devId = static_cast<uint32_t>(selected);
+    const auto release = raw->RetireGraphExports();
+    COND_PROC_RETURN_ERROR(release != RT_ERROR_NONE, release, manager.SetSnapshotFailed(),
+        "Cannot release graph exports on device %u.", devId);
     const drvError_t ret = halProcessResDetach(devId, imageBytes);
     COND_PROC_RETURN_ERROR(ret != DRV_ERROR_NONE, RT_ERROR_SNAPSHOT_BACKUP_FAILED, manager.SetSnapshotFailed(),
         "Failed to detach device %u, drvRet=%d.", devId, static_cast<int32_t>(ret));

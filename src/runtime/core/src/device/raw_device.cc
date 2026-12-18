@@ -426,6 +426,18 @@ void RawDevice::RemoveNotify(Notify* const nty)
     notifies_.erase(nty);
 }
 
+rtError_t RawDevice::RetireGraphExports()
+{
+    const std::lock_guard<std::mutex> lock(notifyLock_);
+    for (Notify* notify : notifies_) {
+        if (notify->IsRetiredExport()) {
+            const auto ret = notify->RetireExport();
+            ERROR_RETURN(ret, "Failed to release graph export %u.", notify->GetNotifyId());
+        }
+    }
+    return RT_ERROR_NONE;
+}
+
 rtError_t RawDevice::NotifiesReAllocId(void)
 {
     std::unique_lock<std::mutex> l(notifyLock_);

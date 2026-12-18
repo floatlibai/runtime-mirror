@@ -738,6 +738,14 @@ void Context::TearDownModelsOnContextTearDown()
     for (Model* tdModel : modelsToDelete) {
         DeleteModelOnContextTearDown(tdModel);
     }
+    // Teardown has exclusive access. Streams are still owned by streams_.
+    for (auto* notify : retiredNotifies_) {
+        delete notify;
+    }
+    retiredNotifies_.clear();
+    retiredStreams_.clear();
+    notifyUsers_.clear();
+    streamUsers_.clear();
 }
 
 rtError_t Context::TearDownOwnedStreamsOnContextTearDown()
@@ -1308,6 +1316,100 @@ ERROR_RETURN:
     return error;
 }
 
+void Context::BorrowCaptureStream(Model* graph, Stream* stm)
+{
+    if (&halProcessResDetach != nullptr) {
+        const std::lock_guard<std::mutex> guard(borrowMutex_);
+        streamUsers_[stm].insert(graph);
+    }
+}
+
+void Context::BorrowCaptureNotify(Notify* notify, Stream* stm)
+{
+    if (&halProcessResDetach == nullptr || (notify->IsIpcNotify() && !notify->IsIpcCreator())) {
+        return;
+    }
+    Model* graph = stm->Model_();
+    if (graph == nullptr || graph->GetModelType() != RT_MODEL_CAPTURE_MODEL) {
+        return;
+    }
+    const std::lock_guard<std::mutex> guard(borrowMutex_);
+    notifyUsers_[notify].insert(graph);
+}
+
+bool Context::DeferCapturedStreamDestroy(Stream* stm, bool flag)
+{
+    if (&halProcessResDetach == nullptr) {
+        return false;
+    }
+    const std::lock_guard<std::mutex> guard(borrowMutex_);
+    if (streamUsers_.count(stm) == 0U) {
+        return false;
+    }
+    retiredStreams_.emplace(stm, flag);
+    RT_LOG(RT_LOG_EVENT, "Retaining capture stream %d until graph release.", stm->Id_());
+    return true;
+}
+
+rtError_t Context::DeferCapturedNotifyDestroy(Notify* notify, bool& deferred)
+{
+    deferred = false;
+    if (&halProcessResDetach == nullptr) {
+        return RT_ERROR_NONE;
+    }
+    const std::lock_guard<std::mutex> guard(borrowMutex_);
+    if (notifyUsers_.count(notify) == 0U) {
+        return RT_ERROR_NONE;
+    }
+    deferred = true;
+    const auto ret = notify->RetireExport();
+    ERROR_RETURN(ret, "Failed to retire graph notify %u.", notify->GetNotifyId());
+    retiredNotifies_.insert(notify);
+    RT_LOG(RT_LOG_EVENT, "Retaining captured notify %u until graph release.", notify->GetNotifyId());
+    return RT_ERROR_NONE;
+}
+
+void Context::ReleaseCaptureResources(Model* graph)
+{
+    if (&halProcessResDetach == nullptr) {
+        return;
+    }
+    std::list<Notify*> notifies;
+    std::list<std::pair<Stream*, bool>> streams;
+    {
+        const std::lock_guard<std::mutex> guard(borrowMutex_);
+        for (auto it = notifyUsers_.begin(); it != notifyUsers_.end();) {
+            auto current = it++;
+            if (current->second.erase(graph) != 0U && current->second.empty()) {
+                if (retiredNotifies_.erase(current->first) != 0U) {
+                    notifies.push_back(current->first);
+                }
+                notifyUsers_.erase(current);
+            }
+        }
+        for (auto it = streamUsers_.begin(); it != streamUsers_.end();) {
+            auto current = it++;
+            if (current->second.erase(graph) != 0U && current->second.empty()) {
+                auto retired = retiredStreams_.find(current->first);
+                if (retired != retiredStreams_.end()) {
+                    streams.push_back(*retired);
+                    retiredStreams_.erase(retired);
+                }
+                streamUsers_.erase(current);
+            }
+        }
+    }
+    for (auto* notify : notifies) {
+        delete notify;
+    }
+    for (const auto& item : streams) {
+        const auto ret = StreamDestroy(item.first, item.second);
+        if (ret != RT_ERROR_NONE) {
+            RT_LOG(RT_LOG_ERROR, "Deferred stream release failed, ret=%#x.", ret);
+        }
+    }
+}
+
 rtError_t Context::StreamDestroy(Stream* const stm, bool flag)
 {
     NULL_PTR_RETURN_MSG(stm, RT_ERROR_STREAM_NULL);
@@ -1768,6 +1870,7 @@ rtError_t Context::ModelDestroy(Model* mdl)
     modelLock_.Unlock();
 
     (void)mdl->TearDown();
+    ReleaseCaptureResources(mdl);
     DELETE_O(mdl);
 
     return RT_ERROR_NONE;

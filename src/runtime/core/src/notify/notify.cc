@@ -26,6 +26,7 @@
 #include "common_task.h"
 #include "event_task.h"
 #include "capture_model.hpp"
+#include "context.hpp"
 
 namespace cce {
 namespace runtime {
@@ -166,16 +167,48 @@ rtError_t Notify::SetupWithoutAllocNtyId()
     return RT_ERROR_NONE;
 }
 
-rtError_t Notify::ReAllocId() const
+// The application released its export. Captured SQEs still reference the
+// local ID directly, but no longer need the peer discovery name.
+rtError_t Notify::RetireExport()
+{
+    if (!isIpcNotify_) {
+        return RT_ERROR_NONE;
+    }
+    COND_RETURN_ERROR(!isIpcCreator_ || driver_ == nullptr, RT_ERROR_NOTIFY_TYPE, "Not a local notify export.");
+    const auto ret = driver_->DestroyIpcNotify(ipcName_.c_str(), static_cast<int32_t>(deviceId_), notifyid_, tsId_);
+    ERROR_RETURN(ret, "Cannot retire IPC name for notify %u.", notifyid_);
+    isIpcNotify_ = false;
+    isIpcCreator_ = false;
+    retiredExport_ = true;
+    ipcName_.clear();
+    return RT_ERROR_NONE;
+}
+
+rtError_t Notify::ReAllocId()
 {
     if (notifyid_ == MAX_UINT32_NUM) {
         return RT_ERROR_NONE;
     }
     NULL_PTR_RETURN_MSG(dev_, RT_ERROR_DEVICE_NULL);
-    const rtError_t ret = driver_->ReAllocResourceId(deviceId_, dev_->DevGetTsId(), 0U, notifyid_, DRV_NOTIFY_ID);
+    const uint32_t flags = notifyFlag_ == static_cast<uint32_t>(RT_NOTIFY_MC2) ?
+                               static_cast<uint32_t>(TSDRV_FLAG_REMOTE_ID) : 0U;
+    const rtError_t ret =
+        driver_->ReAllocResourceId(deviceId_, dev_->DevGetTsId(), 0U, notifyid_, DRV_NOTIFY_ID, flags);
     ERROR_RETURN(
         ret, "Failed to realloc notify id, notifyid=%u, device_id=%u, retCode=%#x.", notifyid_, deviceId_,
         static_cast<uint32_t>(ret));
+    if (retiredExport_) {
+        // Remote MC2 IDs are allocated by the device process. Creating the
+        // export also establishes permission for the host process's SQEs.
+        // The previous name was private to a transport that no longer exists.
+        char_t name[65] = {};
+        const uint32_t expected = notifyid_;
+        isIpcNotify_ = false;
+        isIpcCreator_ = false;
+        const auto status = CreateIpcNotify(name, sizeof(name));
+        ERROR_RETURN(status, "Cannot restore graph-owned notify export %u.", expected);
+        COND_RETURN_ERROR(notifyid_ != expected, RT_ERROR_NOTIFY_TYPE, "Re-export changed the notify ID.");
+    }
     return RT_ERROR_NONE;
 }
 
@@ -221,6 +254,9 @@ rtError_t Notify::Record(Stream* const streamIn)
         goto ERROR_RECYCLE;
     }
 
+    if (streamIn->IsCapturing()) {
+        streamIn->Context_()->BorrowCaptureNotify(this, notifyTask->stream);
+    }
     error = dev->SubmitTask(notifyTask);
     if (error != RT_ERROR_NONE) {
         goto ERROR_RECYCLE;
@@ -379,6 +415,9 @@ rtError_t SubmitNotifyWaitTask(
         return error;
     }
 
+    if (!isEndGraphNotify && stream->IsCapturing()) {
+        stream->Context_()->BorrowCaptureNotify(notify, waitTask->stream);
+    }
     error = dev->SubmitTask(waitTask);
     if (error != RT_ERROR_NONE) {
         return error;
