@@ -36,7 +36,9 @@ public:
     rtError_t DirectRecord();
     rtError_t Setup();
     rtError_t SetupWithoutAllocNtyId();
-    rtError_t ReAllocId() const;
+    rtError_t RetireExport();
+    bool IsRetiredExport() const { return retiredExport_; }
+    rtError_t ReAllocId();
     rtError_t Wait(Stream* const streamIn, const uint32_t timeOut, TaskInfo** capturedTask = nullptr);
     rtError_t EndGraphWait(Stream* const streamIn, const uint32_t timeOut);
     rtError_t Reset(Stream* const streamIn) const;
@@ -104,6 +106,7 @@ private:
     std::string name_;
     bool isIpcNotify_;
     bool isIpcCreator_;
+    bool retiredExport_{false};
     std::string ipcName_;
     Driver* driver_;
     uint32_t tsId_;

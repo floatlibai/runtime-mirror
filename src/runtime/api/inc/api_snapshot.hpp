@@ -43,6 +43,8 @@ public:
     virtual rtError_t SnapShotProcessRestore(const rtSnapShotRestoreArgs* const args) = 0;
     virtual rtError_t SnapShotCallbackRegister(rtSnapShotStage stage, rtSnapShotCallBack callback, void* args) = 0;
     virtual rtError_t SnapShotCallbackUnregister(rtSnapShotStage stage, rtSnapShotCallBack callback) = 0;
+    virtual rtError_t RetireNotifyExport(void*) { return RT_ERROR_FEATURE_NOT_SUPPORT; }
+    virtual rtError_t SnapShotProcessDetach(uint64_t*) { return RT_ERROR_FEATURE_NOT_SUPPORT; }
 };
 
 } // namespace runtime

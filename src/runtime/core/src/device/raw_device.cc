@@ -11,6 +11,7 @@
 #include "runtime/base.h"
 #include "qos.hpp"
 #include "raw_device.hpp"
+#include "global_state_manager.hpp"
 #include "device_enum_desc.hpp"
 
 #include <array>
@@ -372,8 +373,10 @@ rtError_t RawDevice::ReOpen()
     ERROR_RETURN(ret, "HostDeviceClose failed, ret=%#x, deviceId=%u", ret, deviceId_);
 
     // 重新拉起aicpu进程
-    ret = Runtime::Instance()->StopAicpuExecutor(deviceId_, 0U, true);
-    ERROR_RETURN(ret, "StopAicpuExecutor failed, ret=%#x, deviceId=%u", ret, deviceId_);
+    if (!GlobalStateManager::GetInstance().IsDeviceDetached()) {
+        ret = Runtime::Instance()->StopAicpuExecutor(deviceId_, 0U, true);
+        ERROR_RETURN(ret, "StopAicpuExecutor failed, ret=%#x, deviceId=%u", ret, deviceId_);
+    }
     ret = Runtime::Instance()->startAicpuExecutor(deviceId_, 0U);
     ERROR_RETURN(ret, "StartAicpuExecutor failed, ret=%#x, deviceId=%u", ret, deviceId_);
 
@@ -421,6 +424,18 @@ void RawDevice::RemoveNotify(Notify* const nty)
 {
     std::unique_lock<std::mutex> l(notifyLock_);
     notifies_.erase(nty);
+}
+
+rtError_t RawDevice::RetireGraphExports()
+{
+    const std::lock_guard<std::mutex> lock(notifyLock_);
+    for (Notify* notify : notifies_) {
+        if (notify->IsRetiredExport()) {
+            const auto ret = notify->RetireExport();
+            ERROR_RETURN(ret, "Failed to release graph export %u.", notify->GetNotifyId());
+        }
+    }
+    return RT_ERROR_NONE;
 }
 
 rtError_t RawDevice::NotifiesReAllocId(void)

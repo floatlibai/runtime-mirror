@@ -11,6 +11,8 @@
 #define CCE_RUNTIME_CONTEXT_HPP
 
 #include <list>
+#include <map>
+#include <set>
 #include <memory>
 #include "runtime/kernel.h"
 #include "runtime/mem.h"
@@ -120,6 +122,10 @@ public:
         const bool isSoftWareSqEnable = false, const bool isAutoSplitEnable = false);
 
     virtual rtError_t StreamDestroy(Stream* const stm, bool flag = true);
+    void BorrowCaptureStream(Model* graph, Stream* stm);
+    void BorrowCaptureNotify(Notify* notify, Stream* stm);
+    rtError_t DeferCapturedNotifyDestroy(Notify* notify, bool& deferred);
+    bool DeferCapturedStreamDestroy(Stream* stm, bool flag);
 
     rtError_t CreateAutoSplitSlaveStream(Stream* const masterStm, Stream** newSlaveStream);
 
@@ -399,6 +405,13 @@ private:
     std::list<Stream*> streams_;
     SpinLock modelLock_;
     std::list<Model*> models_;
+    // External handles embedded in recorded commands must outlive every replay.
+    std::mutex borrowMutex_;
+    std::map<Stream*, std::set<Model*>> streamUsers_;
+    std::map<Notify*, std::set<Model*>> notifyUsers_;
+    std::map<Stream*, bool> retiredStreams_;
+    std::set<Notify*> retiredNotifies_;
+    void ReleaseCaptureResources(Model* graph);
 
     std::mutex moduleLock_;
     ObjAllocator<Module*>* moduleAllocator_;

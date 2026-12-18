@@ -206,6 +206,7 @@ drvError_t __attribute__((weak)) halQueueGetDqsQueInfo(uint32_t devId, uint32_t 
 drvError_t __attribute__((weak)) halBuffGetDQSPoolInfoById(uint32_t poolId, DqsPoolInfo* poolInfo);
 
 drvError_t __attribute__((weak)) halProcessResBackup(halProcResBackupInfo* info);
+drvError_t __attribute__((weak)) halProcessResDetach(uint32_t devId, uint64_t* imageBytes);
 drvError_t __attribute__((weak)) halProcessResRestore(halProcResRestoreInfo* info);
 drvError_t __attribute__((weak)) halResourceIdInfoGet(struct drvResIdKey* key, drvResIdProcType type, uint64_t* value);
 drvError_t __attribute__((weak)) halShrIdDestroy(const char* name);

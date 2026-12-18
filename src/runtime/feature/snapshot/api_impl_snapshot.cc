@@ -15,6 +15,14 @@
 #include "error_message_manage.hpp"
 #include "global_state_manager.hpp"
 #include "dev_info_manage.h"
+#include "runtime.hpp"
+#include "npu_driver.hpp"
+#include "device.hpp"
+#include "raw_device.hpp"
+#include "notify.hpp"
+#include "stream.hpp"
+#include "stream_sqcq_manage.hpp"
+
 #include "snapshot_process_helper.hpp"
 
 namespace cce {
@@ -109,7 +117,73 @@ rtError_t ApiImplSnapshot::SnapShotProcessBackup(const rtSnapShotBackupArgs* con
     COND_PROC_RETURN_ERROR(
         error != RT_ERROR_NONE, error, globalStateManagerInstance.SetSnapshotFailed(),
         "Snapshot operation failed, ret=%#x.", error);
+    fullBackup_ = (args != nullptr) && (args->backupFlags == 1U);
     globalStateManagerInstance.SetCurrentState(RT_PROCESS_STATE_BACKED_UP);
+    return RT_ERROR_NONE;
+}
+
+rtError_t ApiImplSnapshot::RetireNotifyExport(void* ptr)
+{
+    auto* const notify = static_cast<Notify*>(ptr);
+    if (&halProcessResDetach == nullptr || notify == nullptr || !notify->IsIpcCreator()) {
+        return RT_ERROR_FEATURE_NOT_SUPPORT;
+    }
+    return notify->RetireExport();
+}
+
+rtError_t ApiImplSnapshot::SnapShotProcessDetach(uint64_t* const imageBytes)
+{
+    auto& manager = GlobalStateManager::GetInstance();
+    std::unique_lock<std::mutex> lock(manager.GetStateMtx());
+    if (!fullBackup_ || manager.IsDeviceDetached() || (manager.GetCurrentState() != RT_PROCESS_STATE_BACKED_UP) ||
+        (manager.GetSnapshotState() != RT_PROCESS_STATE_BACKED_UP)) {
+        return RT_ERROR_SNAPSHOT_BACKUP_FAILED;
+    }
+    if (&halProcessResDetach == nullptr) {
+        return RT_ERROR_FEATURE_NOT_SUPPORT;
+    }
+    Runtime* const runtime = Runtime::Instance();
+    int32_t selected = -1;
+    for (int32_t id = 0; id < static_cast<int32_t>(RT_MAX_DEV_NUM); ++id) {
+        if (runtime->GetDevice(id, 0U) != nullptr) {
+            if (selected >= 0) {
+                return RT_ERROR_FEATURE_NOT_SUPPORT;
+            }
+            selected = id;
+        }
+    }
+    if (selected < 0) {
+        return RT_ERROR_SNAPSHOT_BACKUP_FAILED;
+    }
+
+    Device* const device = runtime->GetDevice(selected, 0U);
+    auto* const raw = dynamic_cast<RawDevice*>(device);
+    if (raw == nullptr || device->IsDavidPlatform() || (device->GetStreamSqCqManage() == nullptr)) {
+        return RT_ERROR_FEATURE_NOT_SUPPORT;
+    }
+    std::vector<uint32_t> streams;
+    device->GetStreamSqCqManage()->GetAllStreamId(streams);
+    // No cancellation past this point. A partial close must never resume submission.
+    manager.SetDeviceDetached(true);
+    // Fence a recycler that passed the detached check just before the transition.
+    for (const uint32_t id : streams) {
+        std::shared_ptr<Stream> stream;
+        const auto rc = device->GetStreamSqCqManage()->GetStreamSharedPtrById(id, stream);
+        if ((rc == RT_ERROR_NONE) && (stream != nullptr)) {
+            stream->StreamRecycleLock();
+            stream->StreamRecycleUnlock();
+        }
+    }
+    const uint32_t devId = static_cast<uint32_t>(selected);
+    const auto release = raw->RetireGraphExports();
+    COND_PROC_RETURN_ERROR(release != RT_ERROR_NONE, release, manager.SetSnapshotFailed(),
+        "Cannot release graph exports on device %u.", devId);
+    const drvError_t ret = halProcessResDetach(devId, imageBytes);
+    COND_PROC_RETURN_ERROR(ret != DRV_ERROR_NONE, RT_ERROR_SNAPSHOT_BACKUP_FAILED, manager.SetSnapshotFailed(),
+        "Failed to detach device %u, drvRet=%d.", devId, static_cast<int32_t>(ret));
+    const rtError_t error = runtime->StopAicpuExecutor(devId, 0U, false);
+    COND_PROC_RETURN_ERROR(error != RT_ERROR_NONE, error, manager.SetSnapshotFailed(),
+        "Failed to stop device process for %u, ret=%#x.", devId, error);
     return RT_ERROR_NONE;
 }
 
@@ -128,6 +202,11 @@ rtError_t ApiImplSnapshot::SnapShotProcessRestore(const rtSnapShotRestoreArgs* c
         return RT_ERROR_SNAPSHOT_RESTORE_FAILED;
     }
 
+    if (globalStateManagerInstance.IsDeviceDetached() &&
+        ((args == nullptr) || (args->restoreFlags != 1U) ||
+         (globalStateManagerInstance.GetSnapshotState() == RT_PROCESS_STATE_FAILED))) {
+        return RT_ERROR_SNAPSHOT_RESTORE_FAILED;
+    }
     rtError_t error = callbacks_.InvokeCallbacks(RT_SNAPSHOT_RESTORE_PRE);
     COND_PROC_RETURN_ERROR(
         error != RT_ERROR_NONE, error, globalStateManagerInstance.SetSnapshotFailed(),
@@ -140,6 +219,7 @@ rtError_t ApiImplSnapshot::SnapShotProcessRestore(const rtSnapShotRestoreArgs* c
     COND_PROC_RETURN_ERROR(
         error != RT_ERROR_NONE, error, globalStateManagerInstance.SetSnapshotFailed(),
         "Snapshot operation failed, ret=%#x.", error);
+    globalStateManagerInstance.SetDeviceDetached(false);
     globalStateManagerInstance.SetCurrentState(RT_PROCESS_STATE_LOCKED);
     return RT_ERROR_NONE;
 }

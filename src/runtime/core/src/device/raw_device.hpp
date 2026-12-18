@@ -46,6 +46,7 @@ public:
     rtError_t EventsReAllocId(void) override;
     void PushNotify(Notify* const nty) override;
     void RemoveNotify(Notify* const nty) override;
+    rtError_t RetireGraphExports();
     rtError_t NotifiesReAllocId(void) override;
     rtError_t CntNotifiesReAllocId(void) override;
     void PushCntNotify(CountNotify* const nty) override;

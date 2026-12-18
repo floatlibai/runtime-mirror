@@ -1478,6 +1478,9 @@ rtError_t ApiImpl::StreamDestroy(Stream* const stm, bool flag)
     CHECK_CONTEXT_VALID_WITH_RETURN(curCtx, RT_ERROR_CONTEXT_NULL);
     COND_RETURN_AND_MSG_INVALID_CONTEXT_STREAM_WITH_FUNC_DESC(
         stm, curCtx, RT_ERROR_STREAM_CONTEXT, "Stream destruction");
+    if (curCtx->DeferCapturedStreamDestroy(stm, flag)) {
+        return RT_ERROR_NONE;
+    }
     const rtError_t error = curCtx->StreamDestroy(stm, flag);
     ERROR_RETURN(error, "Destroy stream failed.");
     return error;
@@ -4067,6 +4070,11 @@ rtError_t ApiImpl::NotifyDestroy(Notify* const notify)
     Context* const curCtx = CurrentContext();
     CHECK_CONTEXT_VALID_WITH_RETURN(curCtx, RT_ERROR_CONTEXT_NULL);
 
+    bool deferred = false;
+    const auto ret = curCtx->DeferCapturedNotifyDestroy(notify, deferred);
+    if (deferred) {
+        return ret;
+    }
     delete notify;
     return RT_ERROR_NONE;
 }

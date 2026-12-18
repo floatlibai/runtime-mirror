@@ -79,6 +79,9 @@ rtError_t GlobalStateManager::Unlocked()
 {
     {
         std::unique_lock<std::mutex> lock(stateMtx_);
+        if (detached_) {
+            return RT_ERROR_SNAPSHOT_UNLOCK_FAILED;
+        }
         if ((currentState_.load() != RT_PROCESS_STATE_LOCKED) && (currentState_.load() != RT_PROCESS_STATE_BACKED_UP)) {
             RT_LOG_OUTER_MSG_IMPL(
                 ErrorCode::EE1018, "Unlocking the process snapshot",
